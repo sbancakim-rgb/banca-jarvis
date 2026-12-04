@@ -1530,15 +1530,17 @@
     });
 
     // ─── 저장 시 (연.월) 태그 자동 기록 ─────────────────────────────────────
-    function yearMonthTag() {
+    // 입력한 날짜를 (월/일)로 남긴다. 예: (12/5)
+    // 예전에 붙은 (26.7) 같은 표시는 그대로 둔다 — 과거 기록이므로 건드리지 않는다.
+    function inputDateTag() {
       const d = new Date();
-      return (d.getFullYear() % 100) + '.' + (d.getMonth() + 1);
+      return (d.getMonth() + 1) + '/' + d.getDate();
     }
     function buildTaggedValue(ta) {
       const val = ta.value.trim();
       const initial = ta.dataset.initial || '';
       if (!val || val === initial) return val;
-      const tag = ' (' + yearMonthTag() + ')';
+      const tag = ' (' + inputDateTag() + ')';
       if (initial && val.startsWith(initial)) {
         const newPart = val.slice(initial.length).replace(/\s+$/, '');
         if (!newPart.trim()) return val;
