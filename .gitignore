@@ -9,3 +9,6 @@ lb*.json
 s[0-9].txt
 r.txt
 sdk*.txt
+
+# 재배정 적용표(담당자 이메일 포함) — 공개 저장소에 올리지 않는다
+AreaAssign.gs

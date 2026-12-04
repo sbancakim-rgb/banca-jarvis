@@ -180,6 +180,12 @@ function doGet(e) {
   // 접속자 본인을 식별할 수 없다. 로그인 시 발급한 서명 토큰을 검증해 신원을 확정한다.
   // (이메일 파라미터를 직접 신뢰하지 않으므로 위조로 남의 계정 접근 불가)
   _requestUserEmail = verifyToken(e.parameter.token || '');
+  // 관리자가 '다른 담당자 보기'를 켠 경우. 저장(쓰기)에는 절대 적용하지 않는다 —
+  // 남의 이름으로 기록이 남으면 안 되기 때문이다.
+  var _va = String(e.parameter.viewAs || '').trim().toLowerCase();
+  if (_va && isAdminUser() && !MUTATING_ACTIONS[action] && action !== 'getMe' && action !== 'login') {
+    _viewAsEmail = _va;
+  }
 
   var result;
   var isWrite = !!MUTATING_ACTIONS[action];
@@ -2335,9 +2341,25 @@ function getClaudeApiKey() {
 
 // 요청 단위로 검증된 접속자 이메일 (doGet에서 토큰 검증 후 설정)
 var _requestUserEmail = '';
+// 관리자는 다른 담당자의 지점·내용을 열람할 수 있다(읽기 전용).
+// 누가 관리자인지는 사용자목록 시트 D열(관리자)에 체크해 정한다.
+// (코드에 이메일을 적어두면 공개 저장소에 그대로 남기 때문)
+var _viewAsEmail = '';
+function isAdminUser() {
+  var email = String(_requestUserEmail || '').trim().toLowerCase();
+  if (!email) return false;
+  var rows = readRowsCached(SHEET_USERS);
+  for (var i = 1; i < rows.length; i++) {
+    if (String(rows[i][1] || '').trim().toLowerCase() !== email) continue;
+    var v = rows[i][3];
+    return v === true || String(v || '').trim().toUpperCase() === 'TRUE';
+  }
+  return false;
+}
 
 function getCurrentUserEmail() {
   // 서명 토큰으로 검증된 이메일을 우선 사용하고, 없으면 세션 계정(소유자 직접 접속용)으로 폴백
+  if (_viewAsEmail) return _viewAsEmail;   // 관리자가 다른 담당자 화면을 보는 중
   if (_requestUserEmail) return _requestUserEmail;
   return Session.getActiveUser().getEmail() || '';
 }
@@ -2421,7 +2443,17 @@ function handleGetMe() {
   if (rows.length === 0) return { ok: false, error: 'no_users_sheet' };
   for (var i = 1; i < rows.length; i++) {
     if (String(rows[i][1] || '').trim().toLowerCase() === email.toLowerCase()) {
-      return { ok: true, name: String(rows[i][0] || '').trim(), email: email };
+      var me = { ok: true, name: String(rows[i][0] || '').trim(), email: email, admin: isAdminUser() };
+      if (me.admin) {
+        // 관리자가 열람할 수 있는 담당자 목록
+        var others = [];
+        for (var j = 1; j < rows.length; j++) {
+          var em = String(rows[j][1] || '').trim();
+          if (em) others.push({ name: String(rows[j][0] || '').trim(), email: em });
+        }
+        me.members = others;
+      }
+      return me;
     }
   }
   return { ok: false, error: 'not_registered', email: email };

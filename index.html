@@ -133,6 +133,16 @@
   .ob-item .ob-sub { color: var(--muted); font-size: 11px; margin-top: 2px; white-space: pre-wrap; }
   .ob-item .ob-btns { display: flex; gap: 6px; margin-top: 6px; }
   .ob-item .ob-btns button { width: auto; padding: 5px 10px; font-size: 12px; border-radius: 8px; }
+  /* 관리자: 다른 담당자 화면 보기 */
+  .admin-bar { display: none; align-items: center; gap: 8px; flex-wrap: wrap;
+    background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; margin-top: 14px;
+    box-shadow: var(--shadow-sm); }
+  .admin-bar .lbl { font-size: 12px; font-weight: 800; color: var(--primary); white-space: nowrap; }
+  .admin-bar select { flex: 1; min-width: 120px; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--border);
+    font-size: 13px; background: #fff; color: var(--text); }
+  .admin-bar.viewing { border-color: #c9a227; background: #fdfaf2; }
+  .view-banner { display: none; text-align: center; font-size: 12px; font-weight: 700;
+    color: #7a5d12; background: #fdf3d6; border-bottom: 1px solid #efdfae; padding: 7px 14px; }
   .pending-tag { font-size: 10.5px; color: #1d4ed8; font-weight: 600; margin-left: 4px; }
   .mv-item.pending { border-style: dashed; background: var(--surface); }
   .status-box {
@@ -433,6 +443,7 @@
   <!-- 로그인 오류 배너 -->
   <div id="loginError" style="display:none;background:#dc2626;color:#fff;text-align:center;padding:12px 16px;font-size:14px;"></div>
   <div id="syncBadge" style="display:none;text-align:center;font-size:11px;color:#cbd5e1;padding:5px 0 0;"></div>
+  <div id="viewBanner" class="view-banner"></div>
   <div id="netBadge" style="display:none;text-align:center;font-size:11.5px;font-weight:600;padding:6px 16px;"></div>
 
   <!-- 사용자 로그인 오버레이 (첫 접속 시) -->
@@ -451,6 +462,12 @@
   </div>
 
   <div class="container">
+
+    <!-- 관리자 전용: 다른 담당자 화면 보기 -->
+    <div id="adminBar" class="admin-bar">
+      <span class="lbl">보기</span>
+      <select id="adminViewSelect"><option value="">내 지점</option></select>
+    </div>
 
     <!-- ① 방문 지점 입력 -->
     <div class="card">
@@ -800,6 +817,7 @@
       if (data.ok) {
         setStoredName(data.name);
         document.getElementById('userBadge').textContent = data.name + ' 님';
+        if (data.admin) setupAdminBar(data.members || []);
         return;
       }
       if (data.__net || data.error === 'no_users_sheet') {
@@ -812,6 +830,68 @@
           ? '등록되지 않은 계정입니다. 다시 로그인하세요.' : '다시 로그인해주세요.');
       }
       // 그 밖의 서버 오류는 일시적일 수 있으므로 로그인 상태를 유지한다.
+    }
+
+    // 관리자에게만 '보기' 선택줄을 띄운다.
+    function setupAdminBar(members) {
+      isAdmin = true;
+      const bar = document.getElementById('adminBar');
+      const sel = document.getElementById('adminViewSelect');
+      const me = (getStoredToken().split('|')[0] || '').toLowerCase();
+      const others = members.filter(m => String(m.email).toLowerCase() !== me);
+      sel.innerHTML = '<option value="">내 지점</option>' +
+        others.map(m => `<option value="${escapeHtml(m.email)}">${escapeHtml(m.name || m.email)} 담당 보기</option>`).join('');
+      sel.value = viewAsEmail || '';
+      viewAsName = (others.find(m => String(m.email).toLowerCase() === viewAsEmail) || {}).name || '';
+      bar.style.display = 'flex';
+      updateViewBanner();
+      sel.onchange = () => switchViewAs(sel.value, sel.selectedOptions[0] ? sel.selectedOptions[0].textContent : '');
+    }
+
+    // 보는 대상이 바뀌면 화면 전체를 그 사람 기준으로 다시 받는다.
+    function switchViewAs(email, label) {
+      viewAsEmail = String(email || '').toLowerCase();
+      viewAsName = viewAsEmail ? String(label || '').replace(' 담당 보기', '') : '';
+      try {
+        if (viewAsEmail) sessionStorage.setItem('bancaViewAs', viewAsEmail);
+        else sessionStorage.removeItem('bancaViewAs');
+      } catch (e) {}
+      updateViewBanner();
+      // 지도와 팝업은 보던 사람 것이므로 비우고 다시 그린다
+      Object.keys(mapDetailCache).forEach(k => delete mapDetailCache[k]);
+      Object.keys(branchVisitsCache).forEach(k => delete branchVisitsCache[k]);
+      if (mapState.inited) { mapState.inited = false; mapState.markers = []; mapState.data = null; mapState.map = null;
+        document.getElementById('mapCanvas').innerHTML = '';
+        const wrap = document.getElementById('mapWrap');
+        if (wrap.style.display !== 'none') { wrap.style.display = 'none'; document.getElementById('mapOpenBtn').textContent = '지도 열기'; }
+      }
+      sellerStore = null; sellerStoreFresh = false;
+      document.getElementById('sellerFields').style.display = 'none';
+      boot();
+      loadSellerDump();
+    }
+
+    // 남의 화면을 보는 동안에는 입력/수정 단추를 잠근다.
+    function updateViewBanner() {
+      const banner = document.getElementById('viewBanner');
+      const bar = document.getElementById('adminBar');
+      const on = !!viewAsEmail;
+      banner.textContent = on ? `${viewAsName || viewAsEmail} 님 담당 지점을 보고 있습니다 — 열람만 가능` : '';
+      banner.style.display = on ? 'block' : 'none';
+      bar.classList.toggle('viewing', on);
+      document.body.classList.toggle('view-as', on);
+      lockWritesForViewAs(on);
+    }
+    const WRITE_CONTROL_IDS = ['logVisitBtn', 'saveSellerBtn', 'addTaskBtn', 'propSaveBtn', 'saveTitleBtn',
+      'saveNameBtn', 'deleteSellerBtn', 'addNewSellerBtn', 'mapLogBtn'];
+    function lockWritesForViewAs(on) {
+      WRITE_CONTROL_IDS.forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.disabled = on;
+        el.style.opacity = on ? '0.45' : '';
+        el.title = on ? '다른 담당자 화면을 보는 중에는 입력할 수 없습니다' : '';
+      });
     }
 
     // 저장해 둔 이름을 먼저 보여줘서, 서버 응답을 기다리는 동안 화면이 비어 보이지 않게 한다.
@@ -909,7 +989,8 @@
     const CACHE_VERSION = 'v1';
     function cacheKey(name) {
       const who = (getStoredToken().split('|')[0] || 'anon');
-      return `bancaCache:${CACHE_VERSION}:${who}:${name}`;
+      const seen = viewAsEmail ? '~' + viewAsEmail : '';   // 다른 담당자 화면은 따로 보관한다
+      return `bancaCache:${CACHE_VERSION}:${who}${seen}:${name}`;
     }
     function cacheSave(name, data) {
       try { localStorage.setItem(cacheKey(name), JSON.stringify({ t: Date.now(), d: data })); }
@@ -924,9 +1005,23 @@
       } catch (e) { return null; }
     }
 
+    // ─── 관리자: 다른 담당자 화면 보기 ──────────────────────────────────────
+    // 읽기만 한다. 저장은 서버가 항상 로그인한 사람 기준으로 처리하므로,
+    // 남의 화면을 보는 동안에는 입력을 막아 실수로 기록이 섞이지 않게 한다.
+    let viewAsEmail = '';
+    let viewAsName = '';
+    let isAdmin = false;
+    try { viewAsEmail = sessionStorage.getItem('bancaViewAs') || ''; } catch (e) {}
+
     let jsonpCounter = 0;
     // Claude 호출이 들어가는 액션은 응답이 오래 걸리므로 대기 시간을 넉넉히 준다.
     const SLOW_ACTIONS = new Set(['record', 'reparse', 'commit', 'query', 'recordForSeller']);
+    // 시트를 바꾸는 요청(서버의 MUTATING_ACTIONS와 같은 목록)
+    const MUTATING_ACTION_NAMES = new Set(['commit', 'recordForSeller', 'logVisit', 'saveSellerFields',
+      'deleteVisitDay', 'updateProposal', 'updateSellerTitle', 'updateSellerName', 'addNewSeller',
+      'deleteSeller', 'login', 'addTask', 'editTask', 'completeTask', 'moveTask', 'setTaskAlarm',
+      'deleteCompletedTask', 'updateVisit', 'deleteVisit', 'setPriority', 'reorderTasks',
+      'addProposalItem', 'editProposalItem', 'deleteProposalItem']);
 
     // 네트워크 오류/시간 초과는 한 번 자동 재시도하고, 그래도 실패하면 __net 표시를 달아
     // "서버가 거절함"과 구분되게 한다. (이 구분이 없어서 잠깐 느릴 때마다 로그아웃됐다)
@@ -946,6 +1041,8 @@
       // 저장된 서명 토큰을 모든 요청에 자동 첨부 (백엔드가 검증해 신원 확정)
       const storedToken = (localStorage.getItem('bancaAuthToken') || '').trim();
       const withAuth = storedToken ? { ...params, token: storedToken } : { ...params };
+      // 다른 담당자 화면을 보는 중이면 조회 요청에만 대상을 실어 보낸다
+      if (viewAsEmail && !MUTATING_ACTION_NAMES.has(params.action)) withAuth.viewAs = viewAsEmail;
       const qs = new URLSearchParams({ ...withAuth, callback: cbName }).toString();
       const script = document.createElement('script');
       script.src = baseUrl + (baseUrl.includes('?') ? '&' : '?') + qs;
@@ -962,7 +1059,7 @@
     // - 앞의 저장이 끝나야 다음 것을 보내므로 순서가 뒤바뀌지 않는다.
     // - 서버가 거절한 저장은 버리지 않고 '저장 실패'로 남겨 확인·재시도할 수 있게 한다.
     const OUTBOX_VERSION = 'v1';
-    function outboxOwner() { return getStoredToken().split('|')[0] || ''; }
+    function outboxOwner() { return getStoredToken().split('|')[0] || ''; }   // 저장은 언제나 내 계정 기준
     function outboxStoreKey(kind) { return 'bancaOutbox:' + OUTBOX_VERSION + ':' + outboxOwner() + ':' + kind; }
     function readJsonList(key) {
       try { const v = JSON.parse(localStorage.getItem(key) || '[]'); return Array.isArray(v) ? v : []; }
@@ -2106,6 +2203,7 @@
         div.querySelector('.task-alarm-btn').onclick = () => openAlarmModal(t.id, t.알람일시);
         div.querySelector('.task-edit-btn').onclick = () => openTaskEditModal(t);
         div.querySelector('.task-complete-btn').onclick = () => completeTask(t.id);
+        if (viewAsEmail) div.querySelectorAll('button').forEach(b => { b.disabled = true; b.style.opacity = '0.45'; });
         listEl.appendChild(div);
       });
     }
@@ -2428,6 +2526,7 @@
             </div>`;
           div.querySelector('.prop-edit-btn').onclick = () => startEditProposal(x);
           div.querySelector('.prop-del-btn').onclick = () => deleteProposal(x);
+          if (viewAsEmail) div.querySelectorAll('button').forEach(b => { b.disabled = true; b.style.opacity = '0.45'; });
           box.appendChild(div);
         });
         listEl.appendChild(box);
@@ -3050,6 +3149,7 @@
                fields + `</div>`;
       }).join('');
 
+      if (viewAsEmail) body.querySelectorAll('.md-edit-btn').forEach(b => { b.disabled = true; b.style.opacity = '0.45'; });
       body.querySelectorAll('.md-seller').forEach(card => {
         const s = sellers[Number(card.dataset.idx)];
         card.querySelector('.md-edit-btn').onclick = () => startEditSeller(card, s, sellers);
@@ -3274,6 +3374,7 @@
       }).join('');
 
       el.innerHTML = head + '<div class="tl">' + rows + '</div>';
+      if (viewAsEmail) el.querySelectorAll('button').forEach(b => { b.disabled = true; b.style.opacity = '0.45'; });
 
       el.querySelectorAll('.mv-item[data-row]').forEach(item => {
         const row = Number(item.dataset.row);
