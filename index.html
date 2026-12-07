@@ -240,6 +240,9 @@
   .visit-item:last-child { border-bottom: none; }
   .visit-num { font-size: 12px; font-weight: 700; color: var(--primary); min-width: 18px; padding-top: 1px; }
   .visit-text { flex: 1; }
+  .visit-text.tappable { cursor: pointer; }
+  .visit-text.tappable strong { text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; }
+  .visit-text.tappable:active { opacity: 0.6; }
   .visit-seller { font-size: 12px; color: var(--muted); }
   .visit-type-tag { font-weight: 300; color: var(--muted); font-size: 12.5px; }
   .visit-delete-btn {
@@ -1911,7 +1914,9 @@
           numEl.className = 'visit-num';
           numEl.textContent = num++ + '.';
           const textEl = document.createElement('div');
-          textEl.className = 'visit-text';
+          textEl.className = 'visit-text tappable';
+          textEl.title = '지점 정보 보기';
+          textEl.onclick = () => openBranchPopup(g.은행명, g.지점명);
           textEl.innerHTML = '<strong>' + escapeHtml(g.은행명 + ' ' + g.지점명) + '</strong>' +
             (g.방문유형 ? ' <span class="visit-type-tag">(' + escapeHtml(g.방문유형) + ')</span>' : '');
           if (g.pending) textEl.innerHTML += '<span class="pending-tag">서버 저장 중</span>';
@@ -3214,11 +3219,35 @@
       };
     }
 
+    // 지점의 이번 달 방문 상태와 후순위 여부. 모르면 null을 돌려준다(틀린 상태를 보여주지 않기 위해).
+    function branchStateFor(key) {
+      const md = mapState.data || cacheLoad('mapData');
+      const pt = (md && md.points) ? md.points.find(x => x.k === key) : null;
+      if (pt) return pt;                       // 지도 데이터가 가장 정확하다(통화만까지 구분)
+      const dash = lastDashboard || (cacheLoad('bootstrap') || {}).dashboard;
+      if (dash && dash.banks) {
+        for (let i = 0; i < dash.banks.length; i++) {
+          const hit = (dash.banks[i].branches || []).find(x => x.k === key);
+          if (hit) return { k: key, v: hit.visited ? 2 : 0, p: hit.low ? 1 : 0 };
+        }
+      }
+      return null;
+    }
+
+    // 지점 상세 팝업을 지도 밖에서도 연다(활동달력 등). 지도를 켜지 않아도 동작한다.
+    function openBranchPopup(bank, branch) {
+      const entry = branchListData.find(b => b.은행명 === bank && b.지점명 === branch);
+      const key = entry ? entry.k : (bank + '|' + branch);
+      const st = branchStateFor(key);
+      showMapInfo(st || { k: key }, entry || { 은행명: bank, 지점명: branch });
+    }
+
     function showMapInfo(point, info) {
       const overlay = document.getElementById('mapDetailOverlay');
       const head = document.getElementById('mapDetailHead');
       const body = document.getElementById('mapDetailBody');
 
+      const hasState = point.v === 0 || point.v === 1 || point.v === 2;
       const label = point.v === 0 ? '미방문' : point.v === 1 ? '통화·제안서만' : '방문완료';
       const cls = point.v === 2 ? 'visited' : 'unvisited';
       const bank = info ? info.은행명 : '';
@@ -3226,10 +3255,11 @@
       const setHead = (b, n) => {
         const lowOn = point.p === 1;
         head.innerHTML = `<div class="md-title">${escapeHtml(b || '')} ${escapeHtml(n || '')}</div>` +
-                         `<span class="branch-chip ${cls}">${label}</span>` +
+                         (hasState ? `<span class="branch-chip ${cls}">${label}</span>` : '') +
                          (lowOn ? `<span class="branch-chip low">후순위</span>` : '') +
-                         `<button id="mapPriorityBtn" class="md-prio">${lowOn ? '후순위 해제' : '후순위로 표시'}</button>`;
-        document.getElementById('mapPriorityBtn').onclick = () => toggleBranchPriority(point, b, n);
+                         (hasState ? `<button id="mapPriorityBtn" class="md-prio">${lowOn ? '후순위 해제' : '후순위로 표시'}</button>` : '');
+        const pb = document.getElementById('mapPriorityBtn');
+        if (pb) pb.onclick = () => toggleBranchPriority(point, b, n);
       };
       setHead(bank, branch || point.k);
       overlay.style.display = 'flex';
@@ -3481,6 +3511,7 @@
         const head = document.getElementById('mapDetailHead');
         const chip = head.querySelector('.branch-chip');
         if (chip) { chip.textContent = newV === 2 ? '방문완료' : '통화·제안서만'; chip.className = 'branch-chip ' + (newV === 2 ? 'visited' : 'unvisited'); }
+        else mapLogTarget.setHead(bank, branch);   // 상태를 몰라 칩이 없던 경우 머리글을 다시 그린다
       }
       // 서버에 저장되면 이력을 서버 기준(수정/삭제 가능)으로 다시 불러온다
       onOpDone(op.id, (d, err) => {
