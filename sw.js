@@ -4,7 +4,7 @@
 // 방식: 캐시를 먼저 보여주고(즉시 열림) 뒤에서 항상 새로 받아 캐시를 갱신한다.
 // 캐시만 쓰면 새 배포가 영영 안 보이고, 네트워크만 쓰면 오프라인에서 안 열린다.
 // 배포할 때마다 CACHE 이름을 바꾸면 옛 캐시가 정리된다.
-const CACHE = 'banca-v2';
+const CACHE = 'banca-v3';
 const SHELL = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
