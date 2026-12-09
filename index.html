@@ -1244,6 +1244,7 @@
         outboxFailed.splice(Number(b.dataset.drop), 1); outboxPersist(); renderOutboxBadge(); openOutboxModal();
       });
       document.getElementById('outboxModal').style.display = 'flex';
+      pushOverlayHistory();
     }
 
     // ─── 판매자 정보 보관본 ──────────────────────────────────────────────────
@@ -1276,6 +1277,41 @@
         refreshOpenSellerForm();
       });
     }
+
+    // ─── 휴대폰 뒤로가기 ─────────────────────────────────────────────────────
+    // 창(팝업)이 열려 있을 때 뒤로가기를 누르면 앱이 꺼지지 않고 그 창만 닫히게 한다.
+    // 창을 열 때 방문기록을 하나 쌓아두고, 뒤로가기가 그것을 소비하도록 한다.
+    const OVERLAY_IDS = ['outboxModal', 'mapDetailOverlay', 'taskEditModalOverlay', 'alarmModalOverlay'];
+
+    function pushOverlayHistory() {
+      try { history.pushState({ bancaOverlay: true }, ''); } catch (e) {}
+    }
+    // 사용자가 닫기 단추로 닫았을 때, 쌓아둔 방문기록도 같이 걷어낸다.
+    // (안 그러면 다음 뒤로가기가 아무 일도 안 하는 것처럼 보인다)
+    function popOverlayHistory() {
+      try { if (history.state && history.state.bancaOverlay) history.back(); } catch (e) {}
+    }
+
+    // 열려 있는 창 중 맨 위 하나를 닫는다. 닫았으면 true.
+    function closeTopOverlay() {
+      for (let i = 0; i < OVERLAY_IDS.length; i++) {
+        const el = document.getElementById(OVERLAY_IDS[i]);
+        if (!el || el.style.display === 'none' || !el.style.display) continue;
+        if (OVERLAY_IDS[i] === 'alarmModalOverlay') closeAlarmModal();
+        else if (OVERLAY_IDS[i] === 'taskEditModalOverlay') closeTaskEditModal();
+        else el.style.display = 'none';
+        return true;
+      }
+      // 지도 전체화면도 뒤로가기로 빠져나오게 한다
+      const wrap = document.getElementById('mapWrap');
+      if (wrap && wrap.classList.contains('fullscreen')) {
+        document.getElementById('mapFullBtn').click();
+        return true;
+      }
+      return false;
+    }
+
+    window.addEventListener('popstate', () => { closeTopOverlay(); });
 
     // ─── 날짜 입력 초기화 ────────────────────────────────────────────────────
     const WEEKDAY_NAMES = ['일','월','화','수','목','금','토'];
@@ -2302,8 +2338,9 @@
       alarmTargetId = id;
       alarmDateTimeInput.value = currentAlarm ? currentAlarm.slice(0, 16) : '';
       alarmModalOverlay.style.display = 'flex';
+      pushOverlayHistory();
     }
-    function closeAlarmModal() { alarmModalOverlay.style.display = 'none'; alarmTargetId = null; }
+    function closeAlarmModal() { alarmModalOverlay.style.display = 'none'; alarmTargetId = null; popOverlayHistory(); }
 
     document.getElementById('alarmCancelBtn').onclick = closeAlarmModal;
     document.getElementById('alarmSaveBtn').onclick = () => {
@@ -2364,8 +2401,9 @@
         }, 300);
       }
       taskEditModalOverlay.style.display = 'flex';
+      pushOverlayHistory();
     }
-    function closeTaskEditModal() { taskEditModalOverlay.style.display = 'none'; taskEditTargetId = null; }
+    function closeTaskEditModal() { taskEditModalOverlay.style.display = 'none'; taskEditTargetId = null; popOverlayHistory(); }
     document.getElementById('taskEditCancelBtn').onclick = closeTaskEditModal;
 
     document.getElementById('taskEditSaveBtn').onclick = () => {
@@ -3242,7 +3280,10 @@
                           ['방문이력','방문이력'],['기타대화내용','기타']];
     const mapDetailCache = {};
 
-    function closeMapDetail() { document.getElementById('mapDetailOverlay').style.display = 'none'; }
+    function closeMapDetail() {
+      document.getElementById('mapDetailOverlay').style.display = 'none';
+      popOverlayHistory();
+    }
 
     let mapDetailDiag = '';  // 원인 파악용 임시 표시 (해결되면 제거)
     let mapLogTarget = null; // 팝업이 현재 다루는 지점 (방문 입력 대상)
@@ -3375,6 +3416,7 @@
         if (pb) pb.onclick = () => toggleBranchPriority(point, b, n);
       };
       setHead(bank, branch || point.k);
+      if (overlay.style.display === 'none' || !overlay.style.display) pushOverlayHistory();
       overlay.style.display = 'flex';
 
       // 방문 입력 버튼이 쓸 대상. 상세 응답이 오면 서버가 확정한 이름으로 갱신된다.
@@ -3725,6 +3767,7 @@
     document.getElementById('mapLocateBtn').onclick = mapLocateMe;
     document.getElementById('mapFullBtn').onclick = function () {
       mapState.fullscreen = !mapState.fullscreen;
+      if (mapState.fullscreen) pushOverlayHistory(); else popOverlayHistory();
       document.getElementById('mapWrap').classList.toggle('fullscreen', mapState.fullscreen);
       this.textContent = mapState.fullscreen ? '전체화면 해제' : '전체화면';
       // 컨테이너 크기가 바뀌면 relayout을 불러야 한다 (안 하면 예전 크기로 그려진 채 남는다)
@@ -3829,7 +3872,10 @@
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pumpOutbox(); });
     setInterval(() => { if (outbox.length && !pumpBusy) pumpOutbox(); }, 30000);
     document.getElementById('outboxBadge').onclick = openOutboxModal;
-    document.getElementById('outboxModalClose').onclick = () => { document.getElementById('outboxModal').style.display = 'none'; };
+    document.getElementById('outboxModalClose').onclick = () => {
+      document.getElementById('outboxModal').style.display = 'none';
+      popOverlayHistory();
+    };
 
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
