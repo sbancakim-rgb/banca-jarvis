@@ -702,6 +702,20 @@
       </div>
     </details>
 
+    <!-- ④-3 내 자료 내려받기 -->
+    <details class="card fold-card" id="exportCard">
+      <summary>내 자료 내려받기</summary>
+      <div class="fold-body">
+        <div style="font-size:12.5px;color:var(--muted);margin-bottom:10px;">
+          내가 입력한 내용을 파일로 받습니다. 엑셀에서 바로 열 수 있습니다.
+        </div>
+        <button id="exportSellersBtn" class="btn-neutral" style="margin-bottom:8px;">판매자 정보 내려받기</button>
+        <button id="exportVisitsBtn" class="btn-neutral" style="margin-bottom:8px;">방문 기록 내려받기</button>
+        <button id="exportPropsBtn" class="btn-neutral">제안서 내려받기</button>
+        <div id="exportStatus" class="status-box"></div>
+      </div>
+    </details>
+
     <!-- 알람 설정 팝업 -->
     <div id="alarmModalOverlay" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.5);z-index:100;align-items:center;justify-content:center;">
       <div style="background:#fff;border-radius:16px;padding:20px;width:calc(100% - 48px);max-width:340px;">
@@ -2699,6 +2713,82 @@
       const btn = saved && document.querySelector('.prop-sort button[data-sort="' + saved + '"]');
       if (btn) { propSort = saved; document.querySelectorAll('.prop-sort button').forEach(x => x.classList.toggle('active', x === btn)); }
     } catch (e) {}
+
+    // ─── 내 자료 내려받기 ────────────────────────────────────────────────────
+    // 엑셀에서 한글이 깨지지 않도록 UTF-8 BOM을 앞에 붙인 CSV로 만든다.
+    function toCsv(headers, rows) {
+      const cell = v => {
+        const t = String(v === null || v === undefined ? '' : v);
+        return /[",\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+      };
+      return '\ufeff' + [headers.join(',')].concat(rows.map(r => r.map(cell).join(','))).join('\r\n');
+    }
+    function downloadCsv(name, csv) {
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    }
+    function exportFileName(what) {
+      const who = (viewAsEmail ? (viewAsName || viewAsEmail) : (localStorage.getItem('bancaUserName') || '')) || '내자료';
+      return `${what}_${who}_${todayLocalISO().replace(/-/g, '')}.csv`;
+    }
+
+    const exportStatusEl = () => document.getElementById('exportStatus');
+
+    // 판매자 정보: 기기에 보관된 내용을 쓰되, 없으면 서버에서 받아온다.
+    document.getElementById('exportSellersBtn').onclick = () => {
+      const run = store => {
+        const byKey = {};
+        branchListData.forEach(b => { byKey[b.k] = b; });
+        const rows = [];
+        Object.keys(store || {}).forEach(key => {
+          const cut = key.lastIndexOf('|');
+          const branchK = key.slice(0, cut), name = key.slice(cut + 1);
+          const b = byKey[branchK];
+          const v = store[key] || [];
+          rows.push([b ? b.은행명 : '', b ? b.지점명 : branchK, b && b.active ? '모수' : '',
+                     name, v[0] || '', v[1] || '', v[2] || '', v[3] || '', v[4] || '', v[5] || '']);
+        });
+        rows.sort((x, y) => (x[0] + x[1] + x[3]).localeCompare(y[0] + y[1] + y[3], 'ko'));
+        if (!rows.length) { showStatus(exportStatusEl(), '내려받을 판매자 정보가 없습니다.', true); return; }
+        downloadCsv(exportFileName('판매자정보'),
+          toCsv(['은행', '지점', '가동모수', '판매자명', '직책', '가족관계', '자택', '판매성향', '방문이력', '기타대화내용'], rows));
+        showStatus(exportStatusEl(), `✓ 판매자 ${rows.length}명 내려받았습니다.`);
+      };
+      if (sellerStore && Object.keys(sellerStore).length) { run(sellerStore); return; }
+      showStatus(exportStatusEl(), '불러오는 중...');
+      jsonpRequest(getUrl(), { action: 'sellerDump' }, d => {
+        if (!d || d.error || !d.sellers) { showStatus(exportStatusEl(), '불러오지 못했습니다. 다시 시도해주세요.', true); return; }
+        sellerStore = d.sellers; sellerStoreFresh = true; persistSellerStore();
+        run(d.sellers);
+      });
+    };
+
+    document.getElementById('exportVisitsBtn').onclick = () => {
+      showStatus(exportStatusEl(), '불러오는 중...');
+      jsonpRequest(getUrl(), { action: 'myVisits' }, d => {
+        if (!d || d.error || !d.visits) { showStatus(exportStatusEl(), '불러오지 못했습니다. 다시 시도해주세요.', true); return; }
+        // 아직 서버에 안 간 방문도 함께 담는다
+        const pend = outbox.filter(op => op.action === 'logVisit' && op.meta)
+          .map(op => [localDateLabel(op.meta.date), op.meta.bank, op.meta.branch, '', op.meta.visitType, op.meta.note || '']);
+        const rows = pend.concat(d.visits.map(v => [v.날짜, v.은행명, v.지점명, v.판매자명, v.방문유형, v.내용]));
+        if (!rows.length) { showStatus(exportStatusEl(), '내려받을 방문 기록이 없습니다.', true); return; }
+        downloadCsv(exportFileName('방문기록'), toCsv(['날짜', '은행', '지점', '판매자명', '방문유형', '내용'], rows));
+        showStatus(exportStatusEl(), `✓ 방문 ${rows.length}건 내려받았습니다.`);
+      });
+    };
+
+    document.getElementById('exportPropsBtn').onclick = () => {
+      const rows = propState.map(x => [x.입력일, x.은행, x.지점, x.판매자명, x.고객, x.상품,
+                                       formatWon(x.금액), x.가능성, x.추진일, x.비고]);
+      if (!rows.length) { showStatus(exportStatusEl(), '내려받을 제안서가 없습니다.', true); return; }
+      downloadCsv(exportFileName('제안서'),
+        toCsv(['입력일', '은행', '지점', '판매자명', '고객', '상품', '금액', '가능성', '추진일', '비고'], rows));
+      showStatus(exportStatusEl(), `✓ 제안서 ${rows.length}건 내려받았습니다.`);
+    };
 
     // ─── 완료된 업무 목록 (펼칠 때 1회 로드, 페이지네이션) ─────────────────────
     const TASK_DONE_PAGE_SIZE = 8;

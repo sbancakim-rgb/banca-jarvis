@@ -276,6 +276,8 @@ function doGet(e) {
       result = handlePropEdit(e.parameter.id || '', JSON.parse(e.parameter.data || '{}'));
     } else if (action === 'deleteProposalItem') {
       result = handlePropDelete(e.parameter.id || '');
+    } else if (action === 'myVisits') {
+      result = handleMyVisits();
     } else if (action === 'sellerDump') {
       result = handleSellerDump();
     } else if (action === 'setTaskAlarm') {
@@ -975,6 +977,27 @@ function handleDeleteVisit(row, bank, branch) {
   if (v.error) return { ok: false, message: v.error };
   getSS().getSheetByName(SHEET_LOG).deleteRow(v.row);
   return { ok: true };
+}
+
+// 내 방문 기록 전체(내려받기용). 최근 날짜가 먼저 온다.
+function handleMyVisits() {
+  var email = getCurrentUserEmail().toLowerCase();
+  var rows = readRowsCached(SHEET_LOG);
+  var out = [];
+  for (var i = 1; i < rows.length; i++) {
+    var rowEmail = String(rows[i][5] || '').trim().toLowerCase();
+    if (email && rowEmail && rowEmail !== email) continue;
+    var bank = String(rows[i][1] || '').trim(), br = String(rows[i][2] || '').trim();
+    if (!bank && !br) continue;
+    out.push({
+      날짜: String(rows[i][0] || ''), 은행명: bank, 지점명: br,
+      판매자명: String(rows[i][3] || '').trim(),
+      내용: String(rows[i][4] || ''),
+      방문유형: String(rows[i][6] || '').trim() || '지점방문'
+    });
+  }
+  out.sort(function (a, b) { return String(b.날짜).localeCompare(String(a.날짜)); });
+  return { ok: true, visits: out };
 }
 
 // 내 담당 판매자의 정보 전체. 키는 앱의 지점목록과 같은 규칙(지점키|판매자명)으로 만든다.
