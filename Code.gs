@@ -1683,15 +1683,16 @@ function readGeoByKey() {
   for (var i = 1; i < rows.length; i++) {
     var key = String(rows[i][0] || '').trim();
     if (!key) continue;
-    // '실패'/'의심'은 지도에 올리지 않는다. 틀린 곳에 찍힌 핀은 없는 핀보다 나쁘다.
+    // '실패'/'의심'은 올리지 않는다. '추정'은 정확한 자리가 아니므로 표시를 달아 올린다
+    // (지점이 지도에서 통째로 빠지면 빠뜨리고 도는 일이 생기기 때문).
     var st = String(rows[i][5] || '').trim();
-    if (st !== '자동' && st !== '확정') continue;
+    if (st !== '자동' && st !== '확정' && st !== '추정') continue;
     var lat = Number(rows[i][3]);
     var lng = Number(rows[i][4]);
     if (!isValidKoreaCoord(lat, lng)) continue;
     var low = rows[i][10] === true || String(rows[i][10] || '').toUpperCase() === 'TRUE';
     var act = rows[i][11] === true || String(rows[i][11] || '').toUpperCase() === 'TRUE';
-    map[key] = { lat: lat, lng: lng, low: low, active: act };
+    map[key] = { lat: lat, lng: lng, low: low, active: act, est: st === '추정' };
   }
   return map;
 }
@@ -1709,7 +1710,8 @@ function handleMapData() {
     var t = targets[i];
     var g = geo[t.key];
     if (!g) { missing.push({ 은행명: t.은행명, 지점명: t.지점명 }); continue; }
-    points.push({ k: t.key, lat: g.lat, lng: g.lng, v: visitState[t.key] || 0, p: g.low ? 1 : 0, a: g.active ? 1 : 0 });
+    points.push({ k: t.key, lat: g.lat, lng: g.lng, v: visitState[t.key] || 0,
+                  p: g.low ? 1 : 0, a: g.active ? 1 : 0, e: g.est ? 1 : 0 });
   }
 
   return {

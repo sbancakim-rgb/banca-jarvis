@@ -281,6 +281,7 @@
   .branch-chip.unvisited { background: #fbeceb; color: #b91c1c; border-color: #f3dad8; }
   .branch-chip.low { background: #eef1f5; color: #4a5765; margin-left: 4px; }
   .branch-chip.lowun { background: #eef1f5; color: #6b7a89; border-color: #e2e7ee; }
+  .branch-chip.est { background: #fdf3d6; color: #8a6a2f; border-color: #efdfae; }
   .dash-legend { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; font-size: 10.5px; color: var(--muted); margin-bottom: 2px; }
   .dash-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 3px; vertical-align: -1px; }
   .md-prio { width: auto; margin-left: 6px; padding: 4px 9px; font-size: 11px; border-radius: 999px; background: #eef2f7; color: var(--muted); }
@@ -3134,7 +3135,7 @@
         });
         kakao.maps.event.addListener(marker, 'click', () => showMapInfo(p, mapBranchInfo(p.k)));
         return {
-          key: p.k, marker, v: p.v, low: p.p === 1, active: p.a === 1,
+          key: p.k, marker, v: p.v, low: p.p === 1, active: p.a === 1, est: p.e === 1,
           // 지점 목록을 아직 못 받았어도 이름표가 비지 않도록 키에서 뽑아 쓴다
           bank: info ? info.은행명 : (parts[0] || ''),
           branch: info ? info.지점명 : (parts[1] || '')
@@ -3227,6 +3228,8 @@
       if (mapState.viewFilter === 'unvisited') note = '[미방문만 보는 중] ' + note;
       else if (mapState.viewFilter === 'visited') note = '[방문만 보는 중] ' + note;
       if (lowCount) note += mapState.hideLow ? `  (후순위 ${lowCount}곳 숨김)` : `  (후순위 ${lowCount}곳 포함)`;
+      const estCount = shown.filter(m => m.est).length;
+      if (estCount) note += `  · 위치 추정 ${estCount}곳`;
       if (missing) note += `  (위치 미등록 ${missing}곳은 표시되지 않음)`;
       document.getElementById('mapNote').textContent = note;
 
@@ -3366,6 +3369,7 @@
         head.innerHTML = `<div class="md-title">${escapeHtml(b || '')} ${escapeHtml(n || '')}</div>` +
                          (hasState ? `<span class="branch-chip ${cls}">${label}</span>` : '') +
                          (lowOn ? `<span class="branch-chip low">후순위</span>` : '') +
+                         (point.e === 1 ? `<span class="branch-chip est" title="대략적인 위치입니다">위치 추정</span>` : '') +
                          (hasState ? `<button id="mapPriorityBtn" class="md-prio">${lowOn ? '후순위 해제' : '후순위로 표시'}</button>` : '');
         const pb = document.getElementById('mapPriorityBtn');
         if (pb) pb.onclick = () => toggleBranchPriority(point, b, n);
