@@ -2910,7 +2910,15 @@
       dashboardList.innerHTML = '';
       if (!data.banks || data.banks.length === 0) { dashboardList.textContent = '영업대상으로 체크된 지점이 없습니다.'; return; }
       renderDashboardSummary(data.banks);
-      data.banks.forEach(b => dashboardList.appendChild(buildDashboardBank(b)));
+      // 가동모수 탭에서는 가동모수가 한 곳도 없는 은행은 목록에서 뺀다(볼 것이 없으므로).
+      const shownBanks = dashMode === 'real'
+        ? data.banks.filter(b => dashStats(b).모수 > 0)
+        : data.banks;
+      if (!shownBanks.length) {
+        dashboardList.textContent = '가동모수로 지정된 지점이 없습니다.';
+        return;
+      }
+      shownBanks.forEach(b => dashboardList.appendChild(buildDashboardBank(b)));
     }
 
     function loadDashboard() {
