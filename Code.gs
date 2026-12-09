@@ -794,6 +794,7 @@ function buildSpokenSellerSummary(sellersStructured) {
 // 채울 수 있어서, 은행/지점을 고를 때마다 listSellers를 따로 호출하지 않아도 된다.
 function handleListBranches() {
   var email = getCurrentUserEmail().toLowerCase();
+  var flags = readBranchFlags();
   var rows = readRowsCached(SHEET_SELLER);
   var bankCol = fillMergedColumn(rows, 1);
   var branchCol = fillMergedColumn(rows, 2);
@@ -811,7 +812,7 @@ function handleListBranches() {
     if (!byKey[key]) {
       // k(지점키)는 지도에서 좌표와 지점을 잇는 조인 키. 서버가 만든 키를 그대로 쓰게 해서
       // normalizeText를 프런트로 이식하지 않는다(두 구현이 어긋나는 버그를 원천 차단).
-      byKey[key] = { k: key, 은행명: bank, 지점명: branch, sellers: [] };
+      byKey[key] = { k: key, 은행명: bank, 지점명: branch, sellers: [], active: !!(flags[key] && flags[key].active) };
       branches.push(byKey[key]);
     }
     var name = String(rows[i][3] || '').trim();
@@ -1397,7 +1398,7 @@ function handleDashboard() {
   // 은행별 지점 상세(방문/미방문)까지 한 번에 담아 보낸다. 대시보드에서 은행을 눌렀을 때
   // dashboardBank를 은행마다 다시 호출하지 않아도 되도록(요청 N번 -> 0번).
   // 지도에서 '후순위'로 표시한 지점. 프런트가 총모수/실질모수 두 가지로 계산할 수 있게 함께 싣는다.
-  var lowKeys = readLowPriorityKeys();
+  var flags = readBranchFlags();
   var banks = Object.keys(targetBranchesByBank);
   var result = banks.map(function (bank) {
     var targetKeys = Object.keys(targetBranchesByBank[bank]);
@@ -1405,7 +1406,8 @@ function handleDashboard() {
     var branchList = targetKeys.map(function (k) {
       var visited = !!(visitedByBank[bank] && visitedByBank[bank][k]);
       if (visited) visitedTargetCount++;
-      return { k: k, 지점명: allBranchLabelByKey[k], visited: visited, low: !!lowKeys[k] };
+      return { k: k, 지점명: allBranchLabelByKey[k], visited: visited,
+               low: !!(flags[k] && flags[k].low), active: !!(flags[k] && flags[k].active) };
     }).sort(function (a, b) { return a.지점명.localeCompare(b.지점명, 'ko'); });
     return {
       은행명: bank,
@@ -1505,9 +1507,11 @@ function handleBootstrap() {
 
 // K열(후순위): 굳이 방문하지 않아도 되는 지점 표시. 지점위치 시트는 지점당 1행이라
 // 지점 단위 표시를 두기에 알맞다(판매자정보는 판매자당 1행이라 지점 단위 값이 중복된다).
-var GEO_HEADERS = ['지점키', '은행명', '지점명', '위도', '경도', '상태', '주소', '좌표출처', '매칭결과', '갱신일시', '후순위'];
-var GEO_COL_COUNT = 11;
+// L열(가동모수): 실제로 돌려야 하는 핵심 지점. 전체 지점 중 일부다.
+var GEO_HEADERS = ['지점키', '은행명', '지점명', '위도', '경도', '상태', '주소', '좌표출처', '매칭결과', '갱신일시', '후순위', '가동모수'];
+var GEO_COL_COUNT = 12;
 var GEO_COL_PRIORITY = 11; // K열 (1-based)
+var GEO_COL_ACTIVE = 12;   // L열 (1-based)
 
 // 지점을 식별하는 표준 키. 코드 전체가 이 형식을 쓴다.
 function branchKey(bank, branch) {
@@ -1663,7 +1667,8 @@ function readGeoByKey() {
     var lng = Number(rows[i][4]);
     if (!isValidKoreaCoord(lat, lng)) continue;
     var low = rows[i][10] === true || String(rows[i][10] || '').toUpperCase() === 'TRUE';
-    map[key] = { lat: lat, lng: lng, low: low };
+    var act = rows[i][11] === true || String(rows[i][11] || '').toUpperCase() === 'TRUE';
+    map[key] = { lat: lat, lng: lng, low: low, active: act };
   }
   return map;
 }
@@ -1681,7 +1686,7 @@ function handleMapData() {
     var t = targets[i];
     var g = geo[t.key];
     if (!g) { missing.push({ 은행명: t.은행명, 지점명: t.지점명 }); continue; }
-    points.push({ k: t.key, lat: g.lat, lng: g.lng, v: visitState[t.key] || 0, p: g.low ? 1 : 0 });
+    points.push({ k: t.key, lat: g.lat, lng: g.lng, v: visitState[t.key] || 0, p: g.low ? 1 : 0, a: g.active ? 1 : 0 });
   }
 
   return {
@@ -1813,6 +1818,20 @@ function handleBranchDetail(bank, branch, key) {
     });
   }
   return { ok: true, 은행명: bank, 지점명: branch, sellers: sellers };
+}
+
+// 지점키 -> { low: 후순위, active: 가동모수 }. 좌표 유무와 무관하게 읽는다.
+function readBranchFlags() {
+  var rows = readRowsCached(SHEET_GEO);
+  var out = {};
+  for (var i = 1; i < rows.length; i++) {
+    var key = String(rows[i][0] || '').trim();
+    if (!key) continue;
+    var low = rows[i][10] === true || String(rows[i][10] || '').toUpperCase() === 'TRUE';
+    var act = rows[i][11] === true || String(rows[i][11] || '').toUpperCase() === 'TRUE';
+    out[key] = { low: low, active: act };
+  }
+  return out;
 }
 
 // 후순위로 표시된 지점키 모음. 좌표 상태와 무관하게 K열만 본다
@@ -2030,7 +2049,7 @@ function syncGeoSheet() {
   var all = listAllBranchesForGeo();
   for (var j = 0; j < all.length; j++) {
     if (have[all[j].key]) continue;
-    toAdd.push([all[j].key, all[j].은행명, all[j].지점명, '', '', '', '', '', '', '', '']);
+    toAdd.push([all[j].key, all[j].은행명, all[j].지점명, '', '', '', '', '', '', '', '', '']);
   }
   if (toAdd.length) {
     sheet.getRange(sheet.getLastRow() + 1, 1, toAdd.length, GEO_COL_COUNT).setValues(toAdd);

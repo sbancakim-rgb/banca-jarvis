@@ -264,6 +264,8 @@
   .dash-summary-numbers { display: flex; justify-content: space-between; margin-bottom: 8px; }
   .dash-summary-item { text-align: center; flex: 1; }
   .dash-summary-item .num { font-size: 24px; font-weight: 800; line-height: 1.1; letter-spacing: -0.02em; }
+  .dash-summary-numbers:has(> :nth-child(4)) .num { font-size: 21px; }
+  .dash-summary-item.target .num { color: var(--primary); }
   .dash-summary-item .lbl { font-size: 11px; color: var(--muted); margin-top: 3px; letter-spacing: 0.02em; }
   .dash-summary-item.total .num { color: var(--text); }
   .dash-summary-item.visited .num { color: #15613f; }
@@ -304,6 +306,7 @@
   .map-dot.unvisited { background: #fde047; border: 2px solid #b91c1c; }
   .map-dot.called { background: #fde047; border: 2px dashed #b91c1c; }
   .map-dot.visited { background: #fde047; border: 2px solid #1d4ed8; }
+  .map-dot.plain { background: #fff; border: 2px solid #b91c1c; }
   .map-note { font-size: 11px; color: var(--muted); margin-top: 6px; text-align: center; }
   /* 마커 옆 지점 이름표. 확대했을 때 화면에 보이는 것만 붙인다 */
   .map-label {
@@ -774,8 +777,8 @@
     <div class="card">
       <h3>이번 달 방문 현황</h3>
       <div class="map-controls">
-        <button id="dashTabTotal" class="task-toggle-btn active">총모수</button>
-        <button id="dashTabReal" class="task-toggle-btn">실질모수</button>
+        <button id="dashTabTotal" class="task-toggle-btn active">전체 지점</button>
+        <button id="dashTabReal" class="task-toggle-btn">가동모수</button>
       </div>
       <div id="dashboardSummary" class="dash-summary"></div>
       <button id="refreshDashboardBtn" class="btn-neutral" style="margin-bottom:10px;">↻ 새로고침</button>
@@ -1316,8 +1319,9 @@
       function updateBranches() {
         const bank = bankSel.value;
         const branches = branchListData.filter(b => !bank || b.은행명 === bank);
+        // 가동모수 지점은 이름 옆에 [모수]를 붙여 한눈에 구분되게 한다
         branchSel.innerHTML = '<option value="">지점 선택</option>' +
-          branches.map(b => `<option value="${escapeHtml(b.지점명)}">${escapeHtml(b.지점명)}</option>`).join('');
+          branches.map(b => `<option value="${escapeHtml(b.지점명)}">${escapeHtml(b.지점명)}${b.active ? ' [모수]' : ''}</option>`).join('');
         updateSellers();
       }
       bankSel.addEventListener('change', updateBranches);
@@ -1974,33 +1978,47 @@
     let lastDashboard = null;
 
     // 은행 하나의 통계. 지점 목록이 있으면 거기서 직접 센다(탭에 따라 후순위를 뺄 수 있도록).
+    // 전체 지점 탭: 모든 지점을 보여주되 '방문대상'(후순위 제외)을 따로 센다.
+    // 가동모수 탭: 가동모수로 지정된 지점만 센다.
     function dashStats(b) {
-      if (!b.branches) return { 모수: b.모수, 당월방문: b.당월방문, 미방문: b.미방문, list: null, low: 0 };
-      const list = dashMode === 'real' ? b.branches.filter(br => !br.low) : b.branches;
+      if (!b.branches) return { 모수: b.모수, 당월방문: b.당월방문, 미방문: b.미방문, list: null, low: 0, 방문대상: b.모수, 대상방문: b.당월방문 };
+      const all = b.branches;
+      const list = dashMode === 'real' ? all.filter(br => br.active) : all;
       const visited = list.filter(br => br.visited).length;
+      const target = all.filter(br => !br.low);            // 후순위를 뺀 '방문대상'
       return { 모수: list.length, 당월방문: visited, 미방문: list.length - visited, list,
-               low: b.branches.filter(br => br.low).length };
+               low: all.filter(br => br.low).length,
+               방문대상: target.length, 대상방문: target.filter(br => br.visited).length,
+               가동: all.filter(br => br.active).length };
     }
 
     function renderDashboardSummary(banks) {
-      const totals = banks.reduce((a,b) => { const st = dashStats(b);
-        a.모수+=st.모수; a.당월방문+=st.당월방문; a.미방문+=st.미방문; a.low+=st.low; return a; },
-        {모수:0,당월방문:0,미방문:0,low:0});
-      const pct = totals.모수>0 ? Math.round((totals.당월방문/totals.모수)*100) : 0;
+      const t = banks.reduce((a,b) => { const st = dashStats(b);
+        a.모수+=st.모수; a.당월방문+=st.당월방문; a.미방문+=st.미방문; a.low+=st.low;
+        a.방문대상+=(st.방문대상||0); a.대상방문+=(st.대상방문||0); a.가동+=(st.가동||0); return a; },
+        {모수:0,당월방문:0,미방문:0,low:0,방문대상:0,대상방문:0,가동:0});
+      const real = dashMode === 'real';
+      // 진행률은 실제로 돌아야 하는 수 기준으로 잡는다(전체 지점 탭은 후순위를 뺀 방문대상 기준).
+      const base = real ? t.모수 : t.방문대상;
+      const done = real ? t.당월방문 : t.대상방문;
+      const pct = base > 0 ? Math.round((done / base) * 100) : 0;
       const businessDays = countElapsedBusinessDays();
-      const avgPerDay = businessDays>0 ? (totals.당월방문/businessDays).toFixed(1) : '0.0';
+      const avgPerDay = businessDays > 0 ? (t.당월방문 / businessDays).toFixed(1) : '0.0';
+
+      const cell = (cls, num, lbl) => '<div class="dash-summary-item '+cls+'"><div class="num">'+num+'</div><div class="lbl">'+lbl+'</div></div>';
+      const numbers = real
+        ? cell('total', t.모수, '가동모수') + cell('visited', t.당월방문, '방문') + cell('unvisited', t.미방문, '미방문')
+        : cell('total', t.모수, '전체 지점') + cell('target', t.방문대상, '방문대상') +
+          cell('visited', t.대상방문, '방문') + cell('unvisited', t.방문대상 - t.대상방문, '미방문');
+
       dashboardSummary.innerHTML =
-        '<div class="dash-summary-numbers">' +
-          '<div class="dash-summary-item total"><div class="num">'+totals.모수+'</div><div class="lbl">'+(dashMode==='real'?'실질 모수':'총 모수')+'</div></div>' +
-          '<div class="dash-summary-item visited"><div class="num">'+totals.당월방문+'</div><div class="lbl">방문</div></div>' +
-          '<div class="dash-summary-item unvisited"><div class="num">'+totals.미방문+'</div><div class="lbl">미방문</div></div>' +
-        '</div>' +
+        '<div class="dash-summary-numbers">' + numbers + '</div>' +
         '<div class="dash-summary-track"><div class="dash-summary-fill" style="width:'+pct+'%"></div></div>' +
         '<div class="dash-summary-extra"><span><b>'+pct+'%</b> 진행</span><span>영업일당 평균 방문수 <b>'+avgPerDay+'</b></span></div>';
       const note = document.getElementById('dashNote');
-      if (note) note.textContent = dashMode === 'real'
-        ? '실질모수: 영업대상 중 지도에서 후순위로 표시한 ' + totals.low + '곳 제외'
-        : '총모수: 판매자정보 시트 K열(영업대상) 체크 기준' + (totals.low ? ' · 후순위 ' + totals.low + '곳 포함' : '');
+      if (note) note.textContent = real
+        ? '가동모수: 실제로 돌아야 하는 핵심 지점 ' + t.모수 + '곳'
+        : '전체 지점 ' + t.모수 + '곳 · 방문대상은 후순위 ' + t.low + '곳을 뺀 수 · 진행률은 방문대상 기준';
     }
 
     function buildDashboardBank(b) {
@@ -2014,8 +2032,8 @@
       const lbl = document.createElement('div'); lbl.className = 'dash-bar-label'; lbl.textContent = st.당월방문+' / '+st.모수+' ('+pct+'%)';
       track.appendChild(fill); track.appendChild(lbl); wrap.appendChild(track);
       const stats = document.createElement('div'); stats.className = 'dash-stats';
-      stats.innerHTML = '<span>'+(dashMode==='real'?'실질모수 ':'모수 ')+st.모수+'</span><span>당월방문 '+st.당월방문+'</span><span>미방문 '+st.미방문+'</span>' +
-        (st.low ? '<span>후순위 '+st.low+(dashMode==='real'?' 제외':'')+'</span>' : '');
+      stats.innerHTML = '<span>'+(dashMode==='real'?'가동모수 ':'전체 ')+st.모수+'</span><span>당월방문 '+st.당월방문+'</span><span>미방문 '+st.미방문+'</span>' +
+        (dashMode==='real' ? '' : '<span>방문대상 '+(st.방문대상||0)+'</span>' + (st.low ? '<span>후순위 '+st.low+'</span>' : ''));
       wrap.appendChild(stats);
       const detail = document.createElement('div'); detail.className = 'branch-detail'; detail.style.display = 'none';
       wrap.appendChild(detail);
@@ -2837,29 +2855,30 @@
     // 마커 이미지는 상태별로 3개만 만들어 수백 개 마커가 공유한다.
     // (CustomOverlay를 쓰면 DOM이 수백 개 생기고 클러스터링도 안 된다)
     const MAP_MARKER_IMAGES = {};
-    function mapMarkerImage(v, low) {
-      // 후순위는 상태 색을 유지하되 작고 흐리게 그려서 눈에 덜 띄게 한다.
-      const cacheKey = v + (low ? 'L' : '');
+    function mapMarkerImage(v, low, active) {
+      // 속 색으로 가동모수 여부를(노랑/흰색), 테두리 색으로 방문 상태를 나타낸다.
+      const fill = active ? '#fde047' : '#ffffff';
+      const cacheKey = v + (low ? 'L' : '') + (active ? 'A' : '');
       if (MAP_MARKER_IMAGES[cacheKey]) return MAP_MARKER_IMAGES[cacheKey];
       if (low) {
+        // 후순위는 상태 색을 유지하되 작고 흐리게 그려서 눈에 덜 띄게 한다.
         const stroke = v === 2 ? '#1d4ed8' : '#b91c1c';
         const dash = v === 1 ? ' stroke-dasharray="2 2"' : '';
         const lowSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" opacity="0.55">' +
-          '<circle cx="7.5" cy="7.5" r="5.5" fill="#fde047" stroke="' + stroke + '" stroke-width="2"' + dash + '/></svg>';
+          '<circle cx="7.5" cy="7.5" r="5.5" fill="' + fill + '" stroke="' + stroke + '" stroke-width="2"' + dash + '/></svg>';
         MAP_MARKER_IMAGES[cacheKey] = new kakao.maps.MarkerImage(
           'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(lowSvg),
           new kakao.maps.Size(15, 15), { offset: new kakao.maps.Point(7.5, 7.5) });
         return MAP_MARKER_IMAGES[cacheKey];
       }
       let svg, size;
-      // 속은 전부 노란색으로 채워 지도 위에서 눈에 띄게 하고, 테두리 색으로 상태를 구분한다.
       size = 22;
       if (v === 0) {        // 미방문 = 빨간 테두리
-        svg = '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22"><circle cx="11" cy="11" r="8" fill="#fde047" stroke="#b91c1c" stroke-width="2.5"/></svg>';
+        svg = '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22"><circle cx="11" cy="11" r="8" fill="' + fill + '" stroke="#b91c1c" stroke-width="2.5"/></svg>';
       } else if (v === 1) { // 통화/제안서만 = 빨간 점선
-        svg = '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22"><circle cx="11" cy="11" r="8" fill="#fde047" stroke="#b91c1c" stroke-width="2.5" stroke-dasharray="3 2.5"/></svg>';
+        svg = '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22"><circle cx="11" cy="11" r="8" fill="' + fill + '" stroke="#b91c1c" stroke-width="2.5" stroke-dasharray="3 2.5"/></svg>';
       } else {              // 방문완료 = 파란 테두리 (지우지 않고 색만 바뀐다)
-        svg = '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22"><circle cx="11" cy="11" r="8" fill="#fde047" stroke="#1d4ed8" stroke-width="2.5"/></svg>';
+        svg = '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22"><circle cx="11" cy="11" r="8" fill="' + fill + '" stroke="#1d4ed8" stroke-width="2.5"/></svg>';
       }
       MAP_MARKER_IMAGES[cacheKey] = new kakao.maps.MarkerImage(
         'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg),
@@ -3020,12 +3039,12 @@
         const parts = String(p.k || '').split('|');
         const marker = new kakao.maps.Marker({
           position: new kakao.maps.LatLng(p.lat, p.lng),
-          image: mapMarkerImage(p.v, p.p === 1),
+          image: mapMarkerImage(p.v, p.p === 1, p.a === 1),
           title: info ? info.은행명 + ' ' + info.지점명 : ''
         });
         kakao.maps.event.addListener(marker, 'click', () => showMapInfo(p, mapBranchInfo(p.k)));
         return {
-          key: p.k, marker, v: p.v, low: p.p === 1,
+          key: p.k, marker, v: p.v, low: p.p === 1, active: p.a === 1,
           // 지점 목록을 아직 못 받았어도 이름표가 비지 않도록 키에서 뽑아 쓴다
           bank: info ? info.은행명 : (parts[0] || ''),
           branch: info ? info.지점명 : (parts[1] || '')
@@ -3466,7 +3485,7 @@
       const m = key ? mapState.markers.find(x => x.key === key) : null;
       if (m && newV > m.v) {   // 이미 같거나 더 진행된 상태면 낮추지 않는다
         m.v = newV;
-        m.marker.setImage(mapMarkerImage(newV, m.low));
+        m.marker.setImage(mapMarkerImage(newV, m.low, m.active));
       }
       // 지도 데이터와 저장본도 같이 고쳐, 다시 열었을 때 예전 상태로 되돌아가지 않게 한다
       const md = mapState.data || cacheLoad('mapData');
@@ -3536,7 +3555,7 @@
         }
         point.p = next;
         const m = mapState.markers.find(x => x.key === point.k);
-        if (m) { m.low = next === 1; m.marker.setImage(mapMarkerImage(m.v, m.low)); }
+        if (m) { m.low = next === 1; m.marker.setImage(mapMarkerImage(m.v, m.low, m.active)); }
         if (mapState.data && mapState.data.points) {
           const pt = mapState.data.points.find(x => x.k === point.k);
           if (pt) pt.p = next;
