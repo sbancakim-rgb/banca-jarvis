@@ -278,6 +278,7 @@
   .branch-detail { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; }
   .branch-chip { font-size: 11px; font-weight: 700; padding: 5px 10px; border-radius: 999px; border: 1px solid transparent; }
   .branch-chip.visited { background: #e9eff8; color: #1d4ed8; border-color: #d5e0f2; }
+  .branch-chip.visited-sub { background: #ddeffc; color: #1f7cb4; border-color: #bfe0f6; }
   .branch-chip.unvisited { background: #fbeceb; color: #b91c1c; border-color: #f3dad8; }
   .branch-chip.low { background: #eef1f5; color: #4a5765; margin-left: 4px; }
   .branch-chip.lowun { background: #eef1f5; color: #6b7a89; border-color: #e2e7ee; }
@@ -2091,15 +2092,20 @@
       function renderBranchChips(list) {
         detail.innerHTML = '';
         if (!list || list.length === 0) { detail.textContent = '지점 정보 없음'; return; }
-        // 방문=파랑(후순위여도 동일), 미방문=빨강, 후순위인데 미방문=회색(굳이 안 가도 되는 곳)
+        // 방문은 가동모수면 진한 파랑, 그 외는 하늘색. 미방문=빨강, 후순위인데 미방문=회색.
         const hasLow = list.some(br => br.low && !br.visited);
+        const hasSub = list.some(br => br.visited && !br.active);
         const legend = document.createElement('div'); legend.className = 'dash-legend';
-        legend.innerHTML = '<span><i style="background:#1d4ed8"></i>방문</span><span><i style="background:#b91c1c"></i>미방문</span>' +
+        legend.innerHTML = '<span><i style="background:#1d4ed8"></i>방문(가동모수)</span>' +
+          (hasSub ? '<span><i style="background:#4aa3df"></i>방문(그 외)</span>' : '') +
+          '<span><i style="background:#b91c1c"></i>미방문</span>' +
           (hasLow ? '<span><i style="background:#94a3b8"></i>후순위·미방문</span>' : '');
         detail.appendChild(legend);
         list.forEach(br => {
           const chip = document.createElement('span');
-          chip.className = 'branch-chip '+(br.visited ? 'visited' : (br.low ? 'lowun' : 'unvisited'));
+          const cls = br.visited ? (br.active ? 'visited' : 'visited-sub')
+                                 : (br.low ? 'lowun' : 'unvisited');
+          chip.className = 'branch-chip ' + cls;
           chip.textContent = br.지점명;
           detail.appendChild(chip);
         });
