@@ -294,11 +294,28 @@
     width: 100%; height: 62vh; min-height: 320px; border-radius: 14px;
     overflow: hidden; border: 1px solid var(--border); background: #eef2f7;
   }
+  /* 지도 위에 떠 있는 '내 위치' 버튼 (지도 앱과 같은 자리 — 우측 아래) */
+  .map-canvas-wrap { position: relative; }
+  .map-fab {
+    position: absolute; right: 12px; bottom: 12px; z-index: 5;
+    width: 46px; height: 46px; border-radius: 50%; padding: 0;
+    background: #fff; border: 1px solid var(--border); color: #475569;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.18);
+    display: flex; align-items: center; justify-content: center; cursor: pointer;
+  }
+  .map-fab:active { background: #f1f5f9; }
+  .map-fab.on { color: #1d4ed8; border-color: #bfd4f5; }
+  .map-fab svg { width: 24px; height: 24px; display: block; }
   .map-wrap.fullscreen {
     position: fixed; inset: 0; z-index: 200; background: var(--card);
-    padding: 10px; margin: 0; border-radius: 0; overflow-y: auto;
+    padding: 10px; margin: 0; border-radius: 0; overflow: hidden;
+    display: flex; flex-direction: column;
   }
-  .map-wrap.fullscreen .map-canvas { height: calc(100vh - 132px); }
+  /* 전체화면에서는 위아래 조작줄을 뺀 나머지를 지도가 다 쓴다.
+     예전처럼 높이를 고정값으로 빼면 조작줄이 한 줄만 늘어도 지도 아래가 화면 밖으로 밀려
+     오른쪽 아래 '내 위치' 버튼이 보이지 않게 된다. */
+    .map-wrap.fullscreen .map-canvas-wrap { flex: 1; min-height: 0; }
+  .map-wrap.fullscreen .map-canvas { height: 100%; min-height: 0; border-radius: 10px; }
   .map-legend {
     display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px;
     font-size: 11.5px; color: var(--muted); align-items: center; justify-content: center;
@@ -478,6 +495,50 @@
     </div>
 
     <!-- ① 방문 지점 입력 -->
+    <!-- ① 방문 지도 -->
+    <div class="card" id="mapCard">
+      <h3>방문 지도</h3>
+      <button id="mapOpenBtn" class="btn-primary">지도 열기</button>
+      <div id="mapWrap" class="map-wrap" style="display:none;margin-top:12px;">
+        <div class="map-controls">
+          <select id="mapBankSelect"><option value="">전체 은행</option></select>
+        </div>
+        <div class="map-controls">
+          <button id="mapViewAllBtn" class="task-toggle-btn active">전체</button>
+          <button id="mapViewUnvisitedBtn" class="task-toggle-btn">미방문만</button>
+          <button id="mapViewVisitedBtn" class="task-toggle-btn">방문만</button>
+        </div>
+        <div class="map-controls">
+          <button id="mapHideLowBtn" class="task-toggle-btn">후순위 숨기기</button>
+        </div>
+        <div class="map-controls">
+          <button id="mapFullBtn" class="btn-neutral" style="padding:9px 12px;">전체화면</button>
+        </div>
+        <div class="map-canvas-wrap">
+          <div id="mapCanvas" class="map-canvas"></div>
+          <button id="mapLocateBtn" class="map-fab" type="button" title="내 위치" aria-label="내 위치로 이동">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <circle cx="12" cy="12" r="3.2" fill="currentColor" stroke="none"></circle>
+              <circle cx="12" cy="12" r="7"></circle>
+              <line x1="12" y1="1.5" x2="12" y2="4.5"></line>
+              <line x1="12" y1="19.5" x2="12" y2="22.5"></line>
+              <line x1="1.5" y1="12" x2="4.5" y2="12"></line>
+              <line x1="19.5" y1="12" x2="22.5" y2="12"></line>
+            </svg>
+          </button>
+        </div>
+        <div class="map-legend">
+          <span><i class="map-dot unvisited"></i>미방문</span>
+          <span><i class="map-dot called"></i>통화·제안서만</span>
+          <span><i class="map-dot visited"></i>방문완료</span>
+        </div>
+        <div id="mapZoomHint" class="map-note" style="display:none;">지점이 뭉쳐 있습니다. 확대하면 이름이 표시됩니다</div>
+        <div id="mapNote" class="map-note"></div>
+      </div>
+      <div id="mapStatus" class="status-box"></div>
+    </div>
+
+    <!-- ①-2 방문 지점 입력 -->
     <div class="card">
       <h3>방문 지점 입력</h3>
       <div class="date-row">
@@ -497,38 +558,6 @@
       </div>
       <button id="logVisitBtn" class="btn-primary" style="margin-top:10px;">방문 입력</button>
       <div id="visitStatus" class="status-box"></div>
-    </div>
-
-    <!-- ①-2 방문 지도 -->
-    <div class="card" id="mapCard">
-      <h3>방문 지도</h3>
-      <button id="mapOpenBtn" class="btn-primary">지도 열기</button>
-      <div id="mapWrap" class="map-wrap" style="display:none;margin-top:12px;">
-        <div class="map-controls">
-          <select id="mapBankSelect"><option value="">전체 은행</option></select>
-        </div>
-        <div class="map-controls">
-          <button id="mapViewAllBtn" class="task-toggle-btn active">전체</button>
-          <button id="mapViewUnvisitedBtn" class="task-toggle-btn">미방문만</button>
-          <button id="mapViewVisitedBtn" class="task-toggle-btn">방문만</button>
-        </div>
-        <div class="map-controls">
-          <button id="mapHideLowBtn" class="task-toggle-btn">후순위 숨기기</button>
-        </div>
-        <div class="map-controls">
-          <button id="mapLocateBtn" class="btn-neutral" style="padding:9px 12px;">내 위치</button>
-          <button id="mapFullBtn" class="btn-neutral" style="padding:9px 12px;">전체화면</button>
-        </div>
-        <div id="mapCanvas" class="map-canvas"></div>
-        <div class="map-legend">
-          <span><i class="map-dot unvisited"></i>미방문</span>
-          <span><i class="map-dot called"></i>통화·제안서만</span>
-          <span><i class="map-dot visited"></i>방문완료</span>
-        </div>
-        <div id="mapZoomHint" class="map-note" style="display:none;">지점이 뭉쳐 있습니다. 확대하면 이름이 표시됩니다</div>
-        <div id="mapNote" class="map-note"></div>
-      </div>
-      <div id="mapStatus" class="status-box"></div>
     </div>
 
     <!-- ② 판매자 정보 -->
@@ -2980,6 +3009,7 @@
       data: null, map: null, clusterer: null,
       markers: [],            // { key, marker, v, bank }
       viewFilter: 'all', hideLow: false, bank: '', fullscreen: false, // 'all' | 'unvisited' | 'visited'
+      myPos: null, watchId: null,
       myMarker: null, myCircle: null, labels: []
     };
 
@@ -3071,11 +3101,16 @@
       if (wrap.style.display !== 'none') {   // 이미 열려 있으면 접기
         wrap.style.display = 'none';
         btn.textContent = '지도 열기';
+        stopWatchingMe();
         return;
       }
-      wrap.style.display = 'block';
+      wrap.style.display = mapState.fullscreen ? 'flex' : 'block';
       btn.textContent = '지도 접기';
-      if (mapState.inited) { setTimeout(() => mapState.map && mapState.map.relayout(), 0); return; }
+      if (mapState.inited) {
+        startWatchingMe();
+        setTimeout(() => mapState.map && mapState.map.relayout(), 0);
+        return;
+      }
 
       hideStatus(mapStatusEl());
       showStatus(mapStatusEl(), '지도를 불러오는 중...');
@@ -3154,6 +3189,7 @@
         kakao.maps.event.addListener(map, 'idle', updateMapLabels);
 
         mapState.inited = true;
+        startWatchingMe(); // 지도를 보는 동안 현재 위치를 표시해 둔다
         setMapData(data);
         // 카드가 막 펼쳐진 직후라 컨테이너 크기가 아직 안 잡혔을 수 있다. 그 상태로 만들면
         // 지도 영역 계산이 어긋나 이름표가 하나도 안 붙는다. 레이아웃이 끝난 뒤 한 번 더 맞춘다.
@@ -3722,15 +3758,12 @@
       if (e.target.id === 'mapDetailOverlay') closeMapDetail(); // 바깥을 누르면 닫힘
     };
 
-    function mapLocateMe() {
-      if (!mapState.inited) return;
-      if (!navigator.geolocation) { mapFail('이 브라우저는 위치 기능을 지원하지 않습니다.'); return; }
-      showStatus(mapStatusEl(), '현재 위치를 찾는 중...');
-      navigator.geolocation.getCurrentPosition(pos => {
-        hideStatus(mapStatusEl());
-        const here = new kakao.maps.LatLng(pos.coords.latitude, pos.coords.longitude);
-        if (mapState.myMarker) mapState.myMarker.setMap(null);
-        if (mapState.myCircle) mapState.myCircle.setMap(null);
+    // 내 위치를 지도에 그린다(파란 점 + 정확도 원). 움직이면 그 자리만 옮긴다.
+    function drawMyLocation(pos) {
+      if (!mapState.map) return;
+      const here = new kakao.maps.LatLng(pos.coords.latitude, pos.coords.longitude);
+      mapState.myPos = here;
+      if (!mapState.myMarker) {
         const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18"><circle cx="9" cy="9" r="6" fill="#2563eb" stroke="#fff" stroke-width="3"/></svg>';
         mapState.myMarker = new kakao.maps.Marker({
           position: here, zIndex: 10,
@@ -3739,14 +3772,60 @@
             new kakao.maps.Size(18, 18), { offset: new kakao.maps.Point(9, 9) })
         });
         mapState.myMarker.setMap(mapState.map);
+      } else {
+        mapState.myMarker.setPosition(here);
+      }
+      const radius = Math.min(pos.coords.accuracy || 50, 500);
+      if (!mapState.myCircle) {
         mapState.myCircle = new kakao.maps.Circle({
-          center: here, radius: Math.min(pos.coords.accuracy || 50, 500),
+          center: here, radius: radius,
           strokeWeight: 1, strokeColor: '#2563eb', strokeOpacity: 0.6,
           fillColor: '#2563eb', fillOpacity: 0.12
         });
         mapState.myCircle.setMap(mapState.map);
-        mapState.map.setCenter(here);
+      } else {
+        mapState.myCircle.setPosition(here);
+        mapState.myCircle.setRadius(radius);
+      }
+      const btn = document.getElementById('mapLocateBtn');
+      if (btn) btn.classList.add('on');
+    }
+
+    // 지도를 여는 동안 위치를 계속 받아 둔다. 허용하지 않으면 조용히 포기한다
+    // (지도를 열 때마다 빨간 글씨가 뜨면 성가시므로).
+    function startWatchingMe() {
+      if (!navigator.geolocation || mapState.watchId != null) return;
+      try {
+        mapState.watchId = navigator.geolocation.watchPosition(
+          drawMyLocation,
+          () => {},
+          { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
+        );
+      } catch (e) {}
+    }
+    function stopWatchingMe() {
+      if (mapState.watchId == null) return;
+      try { navigator.geolocation.clearWatch(mapState.watchId); } catch (e) {}
+      mapState.watchId = null;
+    }
+
+    // 우측 아래 버튼: 내 위치로 지도를 옮긴다. 아직 위치를 못 받았으면 그때 한 번 물어본다.
+    function mapLocateMe() {
+      if (!mapState.inited) return;
+      if (!navigator.geolocation) { mapFail('이 브라우저는 위치 기능을 지원하지 않습니다.'); return; }
+      if (mapState.myPos) {
+        mapState.map.setCenter(mapState.myPos);
+        if (mapState.map.getLevel() > 5) mapState.map.setLevel(5);
+        startWatchingMe();
+        return;
+      }
+      showStatus(mapStatusEl(), '현재 위치를 찾는 중...');
+      navigator.geolocation.getCurrentPosition(pos => {
+        hideStatus(mapStatusEl());
+        drawMyLocation(pos);
+        mapState.map.setCenter(mapState.myPos);
         mapState.map.setLevel(5);
+        startWatchingMe();
       }, err => {
         // 거부되면 브라우저 설정에서만 되돌릴 수 있다. 재시도 루프를 돌지 않는다.
         mapFail(err.code === 1
@@ -3779,10 +3858,19 @@
       applyMapFilter();
     };
     document.getElementById('mapLocateBtn').onclick = mapLocateMe;
+    document.addEventListener('visibilitychange', () => {
+      const wrap = document.getElementById('mapWrap');
+      if (document.hidden) stopWatchingMe();
+      else if (wrap && wrap.style.display !== 'none' && mapState.inited) startWatchingMe();
+    });
     document.getElementById('mapFullBtn').onclick = function () {
       mapState.fullscreen = !mapState.fullscreen;
       if (mapState.fullscreen) pushOverlayHistory(); else popOverlayHistory();
-      document.getElementById('mapWrap').classList.toggle('fullscreen', mapState.fullscreen);
+      const wrap = document.getElementById('mapWrap');
+      wrap.classList.toggle('fullscreen', mapState.fullscreen);
+      // 지도를 펼칠 때 display를 직접 넣어 두기 때문에(지도 열기/접기) 여기서도 직접 바꿔야
+      // 전체화면용 세로 배치가 먹는다. 안 그러면 지도가 납작하게 찌그러진다.
+      wrap.style.display = mapState.fullscreen ? 'flex' : 'block';
       this.textContent = mapState.fullscreen ? '전체화면 해제' : '전체화면';
       // 컨테이너 크기가 바뀌면 relayout을 불러야 한다 (안 하면 예전 크기로 그려진 채 남는다)
       setTimeout(() => mapState.map && mapState.map.relayout(), 50);
